@@ -8,12 +8,12 @@ const DEMO_PASSWORD_PLACEHOLDER = '__DEMO_PASSWORD_PLACEHOLDER__';
 const BCRYPT_SALT_ROUNDS = 10;
 
 const DEMO_EMAILS = [
-  'owner@demo.local',
   'admin@demo.local',
-  'moderator@demo.local',
-  'olduser@demo.local',
-  'newuser@demo.local',
-  'violator@demo.local',
+  'lan@demo.local',
+  'hung@demo.local',
+  'tuan@demo.local',
+  'ha@demo.local',
+  'nam@demo.local',
 ] as const;
 
 interface InitOptions {
