@@ -1,0 +1,17 @@
+{
+  "name": "community-management-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vanilla TypeScript Frontend for Social Network Community & User Management (IT3180)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
