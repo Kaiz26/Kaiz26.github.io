@@ -76,7 +76,25 @@ export function updateMyProfile(
     if (input.avatar_url === null || input.avatar_url === '') {
       avatarUrl = null;
     } else if (typeof input.avatar_url === 'string') {
-      avatarUrl = input.avatar_url.trim();
+      const trimmed = input.avatar_url.trim();
+      const isHttpUrl = /^https?:\/\/.+/i.test(trimmed);
+      const isSafeDataImage =
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+      if (!isHttpUrl && !isSafeDataImage) {
+        throw new AppError(
+          422,
+          'UNPROCESSABLE_ENTITY',
+          'avatar_url phải là đường dẫn http(s) hoặc ảnh tải lên hợp lệ (PNG/JPG/WEBP/GIF)'
+        );
+      }
+      if (trimmed.length > 350_000) {
+        throw new AppError(
+          422,
+          'UNPROCESSABLE_ENTITY',
+          'Ảnh đại diện quá lớn, vui lòng chọn ảnh nhẹ hơn'
+        );
+      }
+      avatarUrl = trimmed;
     } else {
       throw new AppError(422, 'UNPROCESSABLE_ENTITY', 'avatar_url không hợp lệ');
     }

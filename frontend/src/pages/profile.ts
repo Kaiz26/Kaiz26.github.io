@@ -112,13 +112,99 @@ function renderLoadedProfile(container: HTMLElement, profile: UserProfile): void
   });
   bioInput.value = profile.bio ?? '';
 
+  let selectedAvatarValue: string | null = profile.avatar_url ?? null;
+
   const avatarInput = el('input', {
     className: 'form-input',
     attrs: {
-      type: 'url',
-      placeholder: 'https://example.local/avatar.png',
-      value: profile.avatar_url ?? '',
+      type: 'text',
+      placeholder: 'Dán link ảnh https://... hoặc chọn file ảnh từ máy bên trên',
+      value:
+        profile.avatar_url && !profile.avatar_url.startsWith('data:image/')
+          ? profile.avatar_url
+          : '',
     },
+  });
+
+  const avatarFileInput = el('input', {
+    attrs: {
+      type: 'file',
+      accept: 'image/png,image/jpeg,image/webp,image/gif',
+    },
+  });
+  avatarFileInput.style.display = 'none';
+
+  const avatarPreviewHost = el('div', {});
+  const avatarStatusText = el('span', {
+    className: 'form-hint',
+    text: profile.avatar_url?.startsWith('data:image/')
+      ? 'Đang sử dụng ảnh tải lên từ máy'
+      : 'Hỗ trợ PNG, JPG, WEBP, GIF (tự động thu gọn tối đa 256×256px)',
+  });
+
+  const renderAvatarPreview = () => {
+    clearElement(avatarPreviewHost);
+    avatarPreviewHost.appendChild(
+      createAvatar(fullNameInput.value.trim() || profile.full_name, selectedAvatarValue, 'md')
+    );
+  };
+  renderAvatarPreview();
+
+  const pickFileBtn = el('button', {
+    className: 'btn btn-secondary btn-sm',
+    text: '📁 Chọn ảnh từ máy',
+    attrs: { type: 'button' },
+    on: { click: () => avatarFileInput.click() },
+  });
+
+  const clearAvatarBtn = el('button', {
+    className: 'btn btn-ghost btn-sm',
+    text: 'Xóa ảnh',
+    attrs: { type: 'button' },
+    on: {
+      click: () => {
+        selectedAvatarValue = null;
+        avatarInput.value = '';
+        avatarFileInput.value = '';
+        avatarStatusText.textContent = 'Đã xóa ảnh đại diện (bấm "Lưu thay đổi" để áp dụng)';
+        renderAvatarPreview();
+      },
+    },
+  });
+
+  avatarInput.addEventListener('input', () => {
+    const val = avatarInput.value.trim();
+    selectedAvatarValue = val || null;
+    avatarStatusText.textContent = val
+      ? 'Đang xem trước ảnh từ đường dẫn URL'
+      : 'Hỗ trợ PNG, JPG, WEBP, GIF (tự động thu gọn tối đa 256×256px)';
+    renderAvatarPreview();
+  });
+
+  avatarFileInput.addEventListener('change', async () => {
+    const file = avatarFileInput.files?.[0];
+    if (!file) return;
+
+    if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
+      showToast('Chỉ hỗ trợ file ảnh PNG, JPG, WEBP hoặc GIF', 'error');
+      avatarFileInput.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('File ảnh quá lớn (tối đa 5MB)', 'error');
+      avatarFileInput.value = '';
+      return;
+    }
+
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, 256);
+      selectedAvatarValue = dataUrl;
+      avatarInput.value = '';
+      avatarStatusText.textContent = `Đã chọn: ${file.name} (bấm "Lưu thay đổi" để lưu)`;
+      renderAvatarPreview();
+    } catch {
+      showToast('Không thể đọc file ảnh này, vui lòng thử ảnh khác', 'error');
+    }
   });
 
   const birthDateInput = el('input', {
@@ -161,7 +247,16 @@ function renderLoadedProfile(container: HTMLElement, profile: UserProfile): void
     el(
       'div',
       { className: 'form-group' },
-      el('label', { className: 'form-label', text: 'Đường dẫn ảnh đại diện (avatar_url)' }),
+      el('label', { className: 'form-label', text: 'Ảnh đại diện' }),
+      el(
+        'div',
+        { className: 'row' },
+        avatarPreviewHost,
+        pickFileBtn,
+        clearAvatarBtn,
+        avatarFileInput
+      ),
+      avatarStatusText,
       avatarInput
     ),
     el(
@@ -208,13 +303,15 @@ function renderLoadedProfile(container: HTMLElement, profile: UserProfile): void
       const updated = await api.updateMyProfile({
         full_name: fullName,
         bio: bioInput.value.trim(),
-        avatar_url: avatarInput.value.trim() || null,
+        avatar_url: selectedAvatarValue,
         birth_date: birthDateInput.value.trim() || null,
         hide_email: hideEmailCheckbox.checked,
         hide_birth_date: hideBirthCheckbox.checked,
       });
+      selectedAvatarValue = updated.avatar_url;
       setCurrentUser(updated);
       renderSummary(updated);
+      renderAvatarPreview();
       showToast('Đã cập nhật hồ sơ cá nhân thành công', 'success');
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Cập nhật hồ sơ thất bại';
@@ -289,4 +386,34 @@ function renderLoadedProfile(container: HTMLElement, profile: UserProfile): void
   });
 
   container.appendChild(el('div', { className: 'stack-lg' }, summaryHost, form, lookupForm));
+}
+
+function resizeImageFileToDataUrl(file: File, maxSize: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không thể đọc file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('File ảnh không hợp lệ'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Trình duyệt không hỗ trợ canvas'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        resolve(canvas.toDataURL(mime, 0.85));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }

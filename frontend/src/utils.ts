@@ -164,7 +164,12 @@ export function createAvatar(
   const wrapper = el('div', { className: `avatar avatar-${size}` });
   const fallback = el('span', { className: 'avatar-fallback', text: getInitials(name) });
 
-  if (avatarUrl && /^https?:\/\//i.test(avatarUrl)) {
+  const isValidAvatar =
+    typeof avatarUrl === 'string' &&
+    (/^https?:\/\//i.test(avatarUrl) ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(avatarUrl));
+
+  if (isValidAvatar && avatarUrl) {
     const img = el('img', {
       className: 'avatar-img',
       attrs: { src: avatarUrl, alt: name, loading: 'lazy' },
