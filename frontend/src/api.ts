@@ -118,9 +118,11 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}): Promis
           ? 'Bạn không có quyền thực hiện thao tác này'
           : response.status === 404
             ? 'Không tìm thấy tài nguyên yêu cầu'
-            : response.status >= 500
-              ? 'Đã xảy ra lỗi hệ thống trên máy chủ'
-              : 'Yêu cầu không hợp lệ';
+            : response.status >= 500 && !payload
+              ? 'Không thể kết nối tới Backend (http://localhost:3000). Hãy kiểm tra đã chạy "npm run dev" trong thư mục backend chưa.'
+              : response.status >= 500
+                ? 'Đã xảy ra lỗi hệ thống trên máy chủ'
+                : 'Yêu cầu không hợp lệ';
 
     const message =
       payload && !payload.success && payload.message ? payload.message : defaultMessage;
