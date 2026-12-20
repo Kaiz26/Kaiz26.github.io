@@ -58,26 +58,32 @@ export function createReport(db: DbInstance, reporterId: number, input: CreateRe
   if (hasPostId) {
     postId = parsePositiveInt(input.post_id, 'post_id');
     const post = db
-      .prepare('SELECT id, group_id FROM posts WHERE id = ?')
-      .get(postId) as { id: number; group_id: number } | undefined;
+      .prepare('SELECT id, group_id, status FROM posts WHERE id = ?')
+      .get(postId) as { id: number; group_id: number; status: string } | undefined;
 
     if (!post) {
       throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy bài viết cần báo cáo');
+    }
+    if (post.status === 'REMOVED') {
+      throw new AppError(409, 'CONFLICT', 'Bài viết này đã bị gỡ bỏ, không thể tiếp tục báo cáo');
     }
     targetGroupId = post.group_id;
   } else {
     commentId = parsePositiveInt(input.comment_id, 'comment_id');
     const comment = db
       .prepare(`
-        SELECT c.id, p.group_id
+        SELECT c.id, c.status, p.group_id
         FROM comments c
         INNER JOIN posts p ON p.id = c.post_id
         WHERE c.id = ?
       `)
-      .get(commentId) as { id: number; group_id: number } | undefined;
+      .get(commentId) as { id: number; status: string; group_id: number } | undefined;
 
     if (!comment) {
       throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy bình luận cần báo cáo');
+    }
+    if (comment.status === 'REMOVED') {
+      throw new AppError(409, 'CONFLICT', 'Bình luận này đã bị gỡ bỏ, không thể tiếp tục báo cáo');
     }
     targetGroupId = comment.group_id;
   }
@@ -96,6 +102,30 @@ export function createReport(db: DbInstance, reporterId: number, input: CreateRe
       403,
       'FORBIDDEN',
       'Chỉ thành viên đang hoạt động của nhóm mới có thể gửi báo cáo vi phạm'
+    );
+  }
+
+  // Chặn cùng 1 người dùng gửi trùng báo cáo đang OPEN cho cùng 1 bài viết / bình luận
+  const existingOpenReport =
+    postId !== null
+      ? (db
+          .prepare(`
+            SELECT id FROM reports
+            WHERE reporter_id = ? AND post_id = ? AND status = 'OPEN'
+          `)
+          .get(reporterId, postId) as { id: number } | undefined)
+      : (db
+          .prepare(`
+            SELECT id FROM reports
+            WHERE reporter_id = ? AND comment_id = ? AND status = 'OPEN'
+          `)
+          .get(reporterId, commentId) as { id: number } | undefined);
+
+  if (existingOpenReport) {
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Bạn đã gửi báo cáo đang chờ xử lý cho nội dung này rồi'
     );
   }
 
@@ -343,8 +373,26 @@ export function resolveReport(
       }
     }
 
+    // Đảm bảo mỗi bài viết / bình luận chỉ tăng violation_count tối đa 1 lần duy nhất
+    const priorResolved =
+      report.post_id !== null
+        ? (db
+            .prepare(`
+              SELECT COUNT(*) AS count FROM reports
+              WHERE id <> ? AND post_id = ? AND status = 'RESOLVED'
+            `)
+            .get(reportId, report.post_id) as { count: number })
+        : (db
+            .prepare(`
+              SELECT COUNT(*) AS count FROM reports
+              WHERE id <> ? AND comment_id = ? AND status = 'RESOLVED'
+            `)
+            .get(reportId, report.comment_id) as { count: number });
+
+    const alreadyResolvedForTarget = priorResolved.count > 0;
+
     let violationIncremented = false;
-    if (incrementViolation && targetAuthorId !== null) {
+    if (incrementViolation && targetAuthorId !== null && !alreadyResolvedForTarget) {
       db.prepare(`
         UPDATE users
         SET violation_count = violation_count + 1,
@@ -375,6 +423,7 @@ export function resolveReport(
         target_author_id: targetAuthorId,
         content_removed: contentRemoved,
         violation_incremented: violationIncremented,
+        skipped_duplicate_violation: alreadyResolvedForTarget,
         resolution,
       },
       created_at: now,

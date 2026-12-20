@@ -480,7 +480,7 @@
 }
 ```
 - **Response `201`:** `{ "success": true, "data": { ...reportRow } }`
-- **Lỗi:** `401`, `403`, `404`, `422`.
+- **Lỗi:** `401`, `403`, `404`, `409 CONFLICT` (nội dung đã `REMOVED` hoặc bạn đã có báo cáo `OPEN` cho cùng nội dung này), `422`.
 
 ### 8.2. Danh sách báo cáo trong nhóm — `GET /api/groups/:id/reports`
 - **Auth:** Bearer Token | **Quyền:** `MODERATOR` trở lên
@@ -499,7 +499,7 @@
 }
 ```
   (`remove_content` và `increment_violation` mặc định `true`).
-- **Nghiệp vụ:** Chạy trong 1 transaction; chỉ xử lý report đang `OPEN`; cập nhật `RESOLVED`, tùy chọn xóa mềm nội dung (`REMOVED`), tăng `violation_count` của tác giả đúng 1 lần, ghi Audit Log `REPORT_RESOLVED`.
+- **Nghiệp vụ:** Chạy trong 1 transaction; chỉ xử lý report đang `OPEN`; cập nhật `RESOLVED`, tùy chọn xóa mềm nội dung (`REMOVED`), tăng `violation_count` của tác giả **tối đa 1 lần cho mỗi bài viết/bình luận** (nếu đối tượng đã có report `RESOLVED` trước đó thì không cộng thêm), ghi Audit Log `REPORT_RESOLVED`.
 - **Response `200`:** `{ "success": true, "data": { "report": {...}, "content_removed": true, "violation_incremented": true } }`
 - **Lỗi:** `401`, `403`, `404`, `409 CONFLICT` (report đã đóng), `422`.
 
