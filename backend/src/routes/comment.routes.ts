@@ -10,6 +10,7 @@ import {
   createComment,
   deleteComment,
   listPostComments,
+  updateComment,
 } from '../services/comment.service';
 import { parsePositiveInt, sendSuccess } from '../utils/app-error';
 
@@ -42,6 +43,20 @@ export function createCommentRouter(db: DbInstance): Router {
         const postId = parsePositiveInt(req.params.id, 'id');
         const created = createComment(db, postId, req.user!.id, req.body ?? {});
         sendSuccess(res, created, 201);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.patch(
+    '/comments/:id',
+    requireGroupRole('MEMBER', fromComment),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const commentId = parsePositiveInt(req.params.id, 'id');
+        const updated = updateComment(db, commentId, req.user!.id, req.body?.content);
+        sendSuccess(res, updated, 200);
       } catch (err) {
         next(err);
       }

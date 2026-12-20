@@ -135,9 +135,35 @@ export interface JoinRequestItem {
   };
 }
 
+export interface AutoApprovalEvaluation {
+  rule_enabled: boolean;
+  passed: boolean;
+  failed_reasons: string[];
+  account_age_days: number;
+}
+
 export interface JoinGroupResult {
   join_request: JoinRequestItem;
   membership: MembershipRow | null;
+  evaluation?: AutoApprovalEvaluation;
+}
+
+export interface AttachmentItem {
+  id: number;
+  post_id: number | null;
+  comment_id: number | null;
+  original_name: string;
+  mime_type: string;
+  file_size: number;
+  is_image: boolean;
+  url: string;
+  created_at: string;
+}
+
+export interface AttachmentUploadPayload {
+  filename: string;
+  mime_type: string;
+  data_base64: string;
 }
 
 export interface ReactionCounts {
@@ -165,6 +191,7 @@ export interface PostItem {
     full_name: string;
     avatar_url: string | null;
   };
+  attachments?: AttachmentItem[];
   comment_count: number;
   reactions: ReactionCounts;
   my_reaction: ReactionType | null;
@@ -185,6 +212,7 @@ export interface CommentItem {
     full_name: string;
     avatar_url: string | null;
   };
+  attachments?: AttachmentItem[];
   replies?: CommentItem[];
 }
 

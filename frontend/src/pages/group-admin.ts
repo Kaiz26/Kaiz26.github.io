@@ -1,4 +1,5 @@
 import { api, ApiError } from '../api';
+import { renderAttachmentsList } from '../components/attachments';
 import { createEmptyState, createErrorState, createLoadingBox } from '../components/loading';
 import { confirmModal, openModal } from '../components/modal';
 import { showToast } from '../components/toast';
@@ -940,6 +941,7 @@ export async function renderGroupAdminPage(
               createBadge('PENDING', 'warning')
             ),
             el('div', { className: 'post-content', text: post.content }),
+            renderAttachmentsList(post.attachments),
             el('div', { className: 'row' }, approveBtn, rejectBtn)
           )
         );

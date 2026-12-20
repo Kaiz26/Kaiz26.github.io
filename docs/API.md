@@ -109,13 +109,14 @@
 
 ### 3.2. Đăng nhập — `POST /api/auth/login`
 - **Auth:** Không
-- **Request Body:**
+- **Request Body:** (hỗ trợ đăng nhập bằng cả `email` lẫn `username` qua trường `email` hoặc `identifier`)
 ```json
 {
   "email": "owner@demo.local",
   "password": "Demo123!"
 }
 ```
+  hoặc `{ "identifier": "owner_minh", "password": "Demo123!" }`
 - **Response `200`:** `{ "success": true, "data": { "token": "<jwt>", "user": { ... } } }`
 - **Lỗi:** `400 BAD_REQUEST`, `401 UNAUTHORIZED` (sai email/mật khẩu), `403 FORBIDDEN` (tài khoản bị khóa).
 
@@ -342,10 +343,17 @@
       "reviewed_at": "...",
       "created_at": "..."
     },
-    "membership": { "id": 14, "group_id": 1, "user_id": 4, "role": "MEMBER", "status": "ACTIVE", "joined_at": "..." }
+    "membership": { "id": 14, "group_id": 1, "user_id": 4, "role": "MEMBER", "status": "ACTIVE", "joined_at": "..." },
+    "evaluation": {
+      "rule_enabled": true,
+      "passed": true,
+      "failed_reasons": [],
+      "account_age_days": 61
+    }
   }
 }
 ```
+  (Nếu chuyển `PENDING`, `evaluation.failed_reasons` chứa danh sách lý do cụ thể không đạt Auto-Approval.)
 - **Lỗi:** `401`, `403 FORBIDDEN` (bị `BANNED`), `404`, `409 CONFLICT` (đã là thành viên, đã có `PENDING`, hoặc nhóm `ARCHIVED`).
 
 ### 6.4. Danh sách yêu cầu tham gia — `GET /api/groups/:id/join-requests`
@@ -403,9 +411,9 @@
 
 ### 7.2. Đăng bài viết — `POST /api/groups/:id/posts`
 - **Auth:** Bearer Token | **Quyền:** `MEMBER` trở lên (`ACTIVE`)
-- **Request Body:** `{ "content": "Nội dung bài viết..." }`
+- **Request Body:** `{ "content": "Nội dung bài viết...", "attachments"?: [{ "filename": "anh.png", "mime_type": "image/png", "data_base64": "data:image/png;base64,..." }] }` (tối đa 4 tệp, mỗi tệp tối đa 5MB; hỗ trợ ảnh PNG/JPG/WEBP/GIF và tài liệu PDF/DOCX/XLSX/PPTX/TXT/CSV/ZIP).
 - **Nghiệp vụ:** `MEMBER` đăng trong nhóm bật `require_post_approval` → `PENDING`; ngược lại → `PUBLISHED`. Trigger DB `trg_posts_after_insert_audit` tự ghi Audit Log `POST_CREATED`.
-- **Response `201`:** `{ "success": true, "data": { ...post } }`
+- **Response `201`:** `{ "success": true, "data": { ...post, "attachments": [...] } }`
 - **Lỗi:** `401`, `403`, `404`, `409`, `422`.
 
 ### 7.3. Chỉnh sửa bài viết — `PATCH /api/posts/:id`
@@ -437,17 +445,28 @@
 
 ### 7.8. Tạo bình luận / phản hồi — `POST /api/posts/:id/comments`
 - **Auth:** Bearer Token | **Quyền:** `MEMBER` trở lên (`ACTIVE`) trên bài viết `PUBLISHED`
-- **Request Body:** `{ "content": "Nội dung bình luận", "parent_id": null }` (`parent_id` tùy chọn; nếu có phải thuộc cùng `post_id`).
-- **Response `201`:** `{ "success": true, "data": { ...comment } }`
+- **Request Body:** `{ "content": "Nội dung bình luận", "parent_id": null, "attachments"?: [{ "filename": "tai-lieu.pdf", "mime_type": "application/pdf", "data_base64": "..." }] }` (`parent_id` tùy chọn; nếu có phải thuộc cùng `post_id`; tối đa 4 tệp ≤ 5MB).
+- **Response `201`:** `{ "success": true, "data": { ...comment, "attachments": [...] } }`
 - **Lỗi:** `401`, `403`, `404`, `409`, `422`.
 
-### 7.9. Xóa bình luận (Soft Delete) — `DELETE /api/comments/:id`
+### 7.9. Chỉnh sửa bình luận — `PATCH /api/comments/:id`
+- **Auth:** Bearer Token | **Quyền:** Tác giả bình luận (đang là thành viên `ACTIVE` của nhóm)
+- **Request Body:** `{ "content": "Nội dung bình luận đã chỉnh sửa" }`
+- **Response `200`:** `{ "success": true, "data": { ...comment } }`
+- **Lỗi:** `401`, `403`, `404`, `409` (bình luận đã `REMOVED`), `422`.
+
+### 7.10. Xóa bình luận (Soft Delete) — `DELETE /api/comments/:id`
 - **Auth:** Bearer Token | **Quyền:** Tác giả bình luận hoặc `MODERATOR` trở lên trong nhóm
 - **Nghiệp vụ:** Chuyển `status = 'REMOVED'` (không xóa bình luận con), ghi Audit Log `COMMENT_REMOVED`.
 - **Response `200`:** `{ "success": true, "data": { ...comment } }`
 - **Lỗi:** `401`, `403`, `404`, `409`.
 
-### 7.10. Thả / đổi / hủy cảm xúc — `POST /api/posts/:id/reactions/toggle`
+### 7.11. Tải / xem tệp đính kèm — `GET /api/attachments/:id`
+- **Auth:** Tùy chọn (Bắt buộc Bearer Token + thành viên `ACTIVE` nếu thuộc nhóm `PRIVATE`; bắt buộc `MODERATOR+` nếu thuộc bài viết `PENDING`)
+- **Response `200`:** Trả dữ liệu nhị phân tệp với `X-Content-Type-Options: nosniff` (`inline` cho ảnh, `attachment` cho tài liệu).
+- **Lỗi:** `401`, `403`, `404`.
+
+### 7.12. Thả / đổi / hủy cảm xúc — `POST /api/posts/:id/reactions/toggle`
 - **Auth:** Bearer Token | **Quyền:** `MEMBER` trở lên (`ACTIVE`) trên bài viết `PUBLISHED`
 - **Request Body:** `{ "reaction_type": "LIKE" | "LOVE" | "HAHA" | "SAD" | "ANGRY" }`
 - **Response `200`:**

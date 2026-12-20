@@ -45,7 +45,8 @@ export function createPostRouter(db: DbInstance): Router {
           req.groupContext!.groupId,
           req.user!.id,
           req.groupContext!.role,
-          req.body?.content
+          req.body?.content,
+          req.body?.attachments
         );
         sendSuccess(res, created, 201);
       } catch (err) {

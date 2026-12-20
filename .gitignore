@@ -10,6 +10,7 @@ database/*.db
 database/*.db-wal
 database/*.db-shm
 database/*.db-journal
+database/uploads/
 
 # Environment files
 .env

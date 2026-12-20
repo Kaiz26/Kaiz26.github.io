@@ -206,7 +206,17 @@ textarea {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.header-demo-select {
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-size: 12.5px;
+  max-width: 220px;
+  cursor: pointer;
 }
 
 .header-user {
@@ -754,6 +764,101 @@ textarea {
   color: var(--text-muted);
 }
 
+/* ===== Attachments ===== */
+.attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.attachment-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.attachments-wrap {
+  margin: 8px 0 4px;
+}
+
+.attachment-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.attachment-image-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-muted);
+  min-height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.attachment-thumb {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  display: block;
+  cursor: zoom-in;
+}
+
+.attachment-modal-img {
+  width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+  display: block;
+  border-radius: var(--radius-sm);
+}
+
+.attachment-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attachment-file-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.attachment-file-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachment-file-name {
+  font-size: 13px;
+  font-weight: 500;
+  word-break: break-word;
+}
+
 /* ===== Charts ===== */
 .chart-box {
   position: relative;
@@ -801,7 +906,7 @@ textarea {
 
 .modal-dialog {
   width: 100%;
-  max-width: 520px;
+  max-width: 680px;
   background: var(--surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);

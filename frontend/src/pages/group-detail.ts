@@ -1,4 +1,5 @@
 import { api, ApiError } from '../api';
+import { createAttachmentPicker, renderAttachmentsList } from '../components/attachments';
 import { createEmptyState, createErrorState, createLoadingBox } from '../components/loading';
 import { confirmModal, openModal } from '../components/modal';
 import { showToast } from '../components/toast';
@@ -76,7 +77,9 @@ export async function renderGroupDetailPage(
           } else if (jr.status === 'APPROVED' && jr.decision_type === 'MANUAL') {
             showToast('Yêu cầu đã được phê duyệt', 'success');
           } else {
-            showToast('Đang chờ quản trị viên xét duyệt', 'info');
+            const reasons = result.evaluation?.failed_reasons ?? [];
+            const detail = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
+            showToast(`Đang chờ quản trị viên xét duyệt${detail}`, 'info', 5200);
           }
           if (onGroupsChanged) await onGroupsChanged();
           await loadAll();
@@ -305,6 +308,7 @@ export async function renderGroupDetailPage(
         className: 'form-textarea',
         attrs: { placeholder: 'Chia sẻ bài viết mới với cộng đồng...' },
       });
+      const postAttachmentPicker = createAttachmentPicker();
       const postSubmitBtn = el('button', {
         className: 'btn btn-primary',
         text: 'Đăng bài viết',
@@ -323,22 +327,30 @@ export async function renderGroupDetailPage(
             : null
         ),
         postInput,
-        el('div', { className: 'row' }, postSubmitBtn)
+        postAttachmentPicker.chipsContainer,
+        el(
+          'div',
+          { className: 'row-between' },
+          el('div', { className: 'row' }, postAttachmentPicker.button, postAttachmentPicker.fileInput),
+          postSubmitBtn
+        )
       );
 
       composer.addEventListener('submit', async (e) => {
         e.preventDefault();
         const content = postInput.value.trim();
-        if (!content) {
-          showToast('Vui lòng nhập nội dung bài viết', 'warning');
+        if (!content && !postAttachmentPicker.hasFiles()) {
+          showToast('Vui lòng nhập nội dung hoặc đính kèm ảnh/tệp cho bài viết', 'warning');
           return;
         }
 
         postSubmitBtn.disabled = true;
         postSubmitBtn.textContent = 'Đang đăng...';
         try {
-          const created = await api.createPost(group.id, content);
+          const payloads = await postAttachmentPicker.getPayloads();
+          const created = await api.createPost(group.id, content, payloads);
           postInput.value = '';
+          postAttachmentPicker.clear();
           if (created.status === 'PENDING') {
             showToast('Bài viết đang chờ duyệt bởi quản trị viên', 'info');
           } else {
@@ -581,6 +593,7 @@ export async function renderGroupDetailPage(
         createBadge('PENDING', 'warning')
       ),
       el('div', { className: 'post-content', text: post.content }),
+      renderAttachmentsList(post.attachments),
       el('div', { className: 'row' }, approveBtn, rejectBtn)
     );
   };
@@ -758,22 +771,36 @@ export async function renderGroupDetailPage(
                   className: 'form-input',
                   attrs: { type: 'text', placeholder: `Trả lời @${comment.author.username}...` },
                 });
+                const replyPicker = createAttachmentPicker({ compact: true });
                 const sendReplyBtn = el('button', {
                   className: 'btn btn-primary btn-sm',
                   text: 'Gửi',
                   attrs: { type: 'submit' },
                 });
-                const form = el('form', { className: 'row' }, replyInput, sendReplyBtn);
+                const form = el(
+                  'form',
+                  { className: 'stack-sm' },
+                  el(
+                    'div',
+                    { className: 'row' },
+                    replyInput,
+                    replyPicker.button,
+                    replyPicker.fileInput,
+                    sendReplyBtn
+                  ),
+                  replyPicker.chipsContainer
+                );
                 form.style.marginTop = '8px';
                 replyInput.style.flex = '1';
 
                 form.addEventListener('submit', async (e) => {
                   e.preventDefault();
                   const text = replyInput.value.trim();
-                  if (!text) return;
+                  if (!text && !replyPicker.hasFiles()) return;
                   sendReplyBtn.disabled = true;
                   try {
-                    await api.createComment(post.id, text, comment.id);
+                    const payloads = await replyPicker.getPayloads();
+                    await api.createComment(post.id, text, comment.id, payloads);
                     showToast('Đã gửi phản hồi', 'success');
                     reloadComments();
                   } catch (err) {
@@ -800,6 +827,46 @@ export async function renderGroupDetailPage(
               on: {
                 click: () =>
                   openReportModal({ comment_id: comment.id, label: `Bình luận #${comment.id}` }),
+              },
+            })
+          );
+        }
+
+        if (!isRemoved && isCommentAuthor) {
+          commentActions.push(
+            el('button', {
+              className: 'btn btn-ghost btn-sm',
+              text: 'Sửa',
+              attrs: { type: 'button' },
+              on: {
+                click: () => {
+                  const editInput = el('textarea', { className: 'form-textarea' });
+                  editInput.value = comment.content;
+                  openModal({
+                    title: 'Chỉnh sửa bình luận',
+                    content: editInput,
+                    confirmText: 'Lưu bình luận',
+                    onConfirm: async () => {
+                      const next = editInput.value.trim();
+                      if (!next) {
+                        showToast('Nội dung bình luận không được để trống', 'error');
+                        return false;
+                      }
+                      try {
+                        await api.updateComment(comment.id, next);
+                        showToast('Đã cập nhật bình luận', 'success');
+                        reloadComments();
+                        return true;
+                      } catch (err) {
+                        showToast(
+                          err instanceof ApiError ? err.message : 'Không thể sửa bình luận',
+                          'error'
+                        );
+                        return false;
+                      }
+                    },
+                  });
+                },
               },
             })
           );
@@ -858,6 +925,7 @@ export async function renderGroupDetailPage(
           className: isRemoved ? 'comment-removed' : '',
           text: comment.content,
         }),
+        !isRemoved ? renderAttachmentsList(comment.attachments) : null,
         replyFormHost
       );
 
@@ -890,20 +958,34 @@ export async function renderGroupDetailPage(
             attrs: { type: 'text', placeholder: 'Viết bình luận của bạn...' },
           });
           newCommentInput.style.flex = '1';
+          const commentPicker = createAttachmentPicker({ compact: true });
           const submitCommentBtn = el('button', {
             className: 'btn btn-primary btn-sm',
             text: 'Gửi bình luận',
             attrs: { type: 'submit' },
           });
-          const commentForm = el('form', { className: 'row' }, newCommentInput, submitCommentBtn);
+          const commentForm = el(
+            'form',
+            { className: 'stack-sm' },
+            el(
+              'div',
+              { className: 'row' },
+              newCommentInput,
+              commentPicker.button,
+              commentPicker.fileInput,
+              submitCommentBtn
+            ),
+            commentPicker.chipsContainer
+          );
 
           commentForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const text = newCommentInput.value.trim();
-            if (!text) return;
+            if (!text && !commentPicker.hasFiles()) return;
             submitCommentBtn.disabled = true;
             try {
-              await api.createComment(post.id, text, null);
+              const payloads = await commentPicker.getPayloads();
+              await api.createComment(post.id, text, null, payloads);
               showToast('Đã đăng bình luận', 'success');
               await loadComments();
             } catch (err) {
@@ -969,6 +1051,7 @@ export async function renderGroupDetailPage(
         el('div', { className: 'row' }, ...actionButtons)
       ),
       el('div', { className: 'post-content', text: post.content }),
+      renderAttachmentsList(post.attachments),
       reactionBar,
       el('div', { className: 'row' }, commentsToggleBtn),
       commentsSection

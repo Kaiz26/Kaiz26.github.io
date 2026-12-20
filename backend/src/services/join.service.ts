@@ -289,19 +289,37 @@ export function requestJoinGroup(
     ? 0
     : (nowDate.getTime() - createdMs) / 86_400_000;
 
-  let shouldAutoApprove = false;
-  if (rule && rule.is_enabled === 1) {
-    const agePass =
-      rule.min_account_age_days === null || accountAgeDays >= rule.min_account_age_days;
-    const violationPass =
-      rule.max_violations === null || user.violation_count <= rule.max_violations;
-    const keywordTrimmed = rule.required_keyword ? rule.required_keyword.trim() : '';
-    const keywordPass =
-      keywordTrimmed.length === 0 ||
-      answerText.toLowerCase().includes(keywordTrimmed.toLowerCase());
+  const ruleEnabled = Boolean(rule && rule.is_enabled === 1);
+  const failedReasons: string[] = [];
+  const ageDaysRounded = Math.floor(accountAgeDays);
 
-    shouldAutoApprove = agePass && violationPass && keywordPass;
+  if (ruleEnabled && rule) {
+    if (rule.min_account_age_days !== null && accountAgeDays < rule.min_account_age_days) {
+      failedReasons.push(
+        `Tuổi tài khoản (${ageDaysRounded} ngày) chưa đạt tối thiểu ${rule.min_account_age_days} ngày`
+      );
+    }
+    if (rule.max_violations !== null && user.violation_count > rule.max_violations) {
+      failedReasons.push(
+        `Số lần vi phạm (${user.violation_count}) vượt quá mức tối đa cho phép (${rule.max_violations})`
+      );
+    }
+    const keywordTrimmed = rule.required_keyword ? rule.required_keyword.trim() : '';
+    if (
+      keywordTrimmed.length > 0 &&
+      !answerText.toLowerCase().includes(keywordTrimmed.toLowerCase())
+    ) {
+      failedReasons.push(`Câu trả lời chưa chứa từ khóa bắt buộc "${keywordTrimmed}"`);
+    }
   }
+
+  const shouldAutoApprove = ruleEnabled && failedReasons.length === 0;
+  const evaluation = {
+    rule_enabled: ruleEnabled,
+    passed: shouldAutoApprove,
+    failed_reasons: failedReasons,
+    account_age_days: ageDaysRounded,
+  };
 
   const joinTx = db.transaction(() => {
     if (shouldAutoApprove) {
@@ -333,7 +351,7 @@ export function requestJoinGroup(
         details: {
           user_id: userId,
           decision_type: 'AUTO',
-          account_age_days: Math.floor(accountAgeDays),
+          account_age_days: ageDaysRounded,
           violation_count: user.violation_count,
         },
         created_at: now,
@@ -343,7 +361,7 @@ export function requestJoinGroup(
         .prepare('SELECT * FROM join_requests WHERE id = ?')
         .get(requestId) as JoinRequestRow;
 
-      return { join_request: joinRequest, membership };
+      return { join_request: joinRequest, membership, evaluation };
     }
 
     const reqInsert = db
@@ -367,7 +385,7 @@ export function requestJoinGroup(
       .prepare('SELECT * FROM join_requests WHERE id = ?')
       .get(requestId) as JoinRequestRow;
 
-    return { join_request: joinRequest, membership: null };
+    return { join_request: joinRequest, membership: null, evaluation };
   });
 
   return joinTx();

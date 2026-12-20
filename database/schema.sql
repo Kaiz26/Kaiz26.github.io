@@ -204,6 +204,29 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     FOREIGN KEY (group_id) REFERENCES groups(id) ON UPDATE CASCADE ON DELETE SET NULL
 );
 
+-- -----------------------------------------------------------------------------
+-- 11. Bảng attachments: Tệp và ảnh đính kèm cho bài viết hoặc bình luận
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER,
+    comment_id INTEGER,
+    uploader_id INTEGER NOT NULL,
+    original_name TEXT NOT NULL CHECK (length(trim(original_name)) > 0),
+    stored_name TEXT NOT NULL UNIQUE CHECK (length(trim(stored_name)) > 0),
+    mime_type TEXT NOT NULL CHECK (length(trim(mime_type)) > 0),
+    file_size INTEGER NOT NULL CHECK (file_size > 0),
+    is_image INTEGER NOT NULL DEFAULT 0 CHECK (is_image IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    CHECK (
+        (post_id IS NOT NULL AND comment_id IS NULL)
+        OR (post_id IS NULL AND comment_id IS NOT NULL)
+    ),
+    FOREIGN KEY (post_id) REFERENCES posts(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    FOREIGN KEY (comment_id) REFERENCES comments(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    FOREIGN KEY (uploader_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE RESTRICT
+);
+
 -- =============================================================================
 -- INDEXES
 -- Ghi chú: Các cột/tổ hợp đã có ràng buộc UNIQUE gồm users(username), users(email),
@@ -246,6 +269,12 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_group_created
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created
     ON audit_logs (action, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_post_id
+    ON attachments (post_id);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_comment_id
+    ON attachments (comment_id);
 
 -- =============================================================================
 -- TRIGGER

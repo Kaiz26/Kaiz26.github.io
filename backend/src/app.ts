@@ -3,6 +3,7 @@ import express, { Express } from 'express';
 import { DbInstance } from './db/database';
 import { errorMiddleware, notFoundHandler } from './middleware/error.middleware';
 import { createAnalyticsRouter } from './routes/analytics.routes';
+import { createAttachmentRouter } from './routes/attachment.routes';
 import { createAuthRouter } from './routes/auth.routes';
 import { createCommentRouter } from './routes/comment.routes';
 import { createGroupRouter } from './routes/group.routes';
@@ -28,7 +29,7 @@ export function createApp(db: DbInstance): Express {
     })
   );
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     sendSuccess(res, { status: 'ok' }, 200);
@@ -43,6 +44,7 @@ export function createApp(db: DbInstance): Express {
   app.use('/api', createReactionRouter(db));
   app.use('/api', createReportRouter(db));
   app.use('/api', createAnalyticsRouter(db));
+  app.use('/api', createAttachmentRouter(db));
 
   app.use(notFoundHandler);
   app.use(errorMiddleware);

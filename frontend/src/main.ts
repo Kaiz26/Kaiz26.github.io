@@ -46,7 +46,12 @@ function refreshChrome(): void {
   sidebarHost.appendChild(renderSidebar());
 
   clearElement(headerHost);
-  headerHost.appendChild(renderHeader());
+  headerHost.appendChild(
+    renderHeader(async () => {
+      await refreshManagedGroups();
+      await dispatchCurrentRoute();
+    })
+  );
 }
 
 function ensureAppShell(): HTMLElement {

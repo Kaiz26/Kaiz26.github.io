@@ -2,6 +2,7 @@ import { clearAuth, getState } from './state';
 import {
   ApiErrorResponse,
   ApiSuccessResponse,
+  AttachmentUploadPayload,
   AuditLogItem,
   AuthPayload,
   AutoApproveRule,
@@ -158,7 +159,7 @@ export const api = {
     });
   },
 
-  login(body: { email: string; password: string }): Promise<AuthPayload> {
+  login(body: { email?: string; identifier?: string; password: string }): Promise<AuthPayload> {
     return apiRequest<AuthPayload>('/auth/login', {
       method: 'POST',
       body,
@@ -366,10 +367,17 @@ export const api = {
     return apiRequest<PaginatedResult<PostItem>>(`/groups/${groupId}/posts`, { query });
   },
 
-  createPost(groupId: number, content: string): Promise<PostItem> {
+  createPost(
+    groupId: number,
+    content: string,
+    attachments?: AttachmentUploadPayload[]
+  ): Promise<PostItem> {
     return apiRequest<PostItem>(`/groups/${groupId}/posts`, {
       method: 'POST',
-      body: { content },
+      body:
+        attachments && attachments.length > 0
+          ? { content, attachments }
+          : { content },
     });
   },
 
@@ -405,10 +413,25 @@ export const api = {
     return apiRequest<PostCommentsResult>(`/posts/${postId}/comments`);
   },
 
-  createComment(postId: number, content: string, parentId?: number | null): Promise<CommentItem> {
+  createComment(
+    postId: number,
+    content: string,
+    parentId?: number | null,
+    attachments?: AttachmentUploadPayload[]
+  ): Promise<CommentItem> {
+    const body: Record<string, unknown> = { content };
+    if (parentId) body.parent_id = parentId;
+    if (attachments && attachments.length > 0) body.attachments = attachments;
     return apiRequest<CommentItem>(`/posts/${postId}/comments`, {
       method: 'POST',
-      body: parentId ? { content, parent_id: parentId } : { content },
+      body,
+    });
+  },
+
+  updateComment(commentId: number, content: string): Promise<CommentItem> {
+    return apiRequest<CommentItem>(`/comments/${commentId}`, {
+      method: 'PATCH',
+      body: { content },
     });
   },
 
@@ -478,5 +501,34 @@ export const api = {
     return apiRequest<PaginatedResult<AuditLogItem>>(`/groups/${groupId}/audit-logs`, {
       query,
     });
+  },
+
+  // --- Attachments ---
+  async fetchAttachmentBlob(attachmentId: number): Promise<Blob> {
+    const headers: Record<string, string> = {};
+    const token = getState().token;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/attachments/${attachmentId}`, { headers });
+    } catch {
+      throw new ApiError(0, 'NETWORK_ERROR', 'Không thể tải tệp đính kèm từ máy chủ');
+    }
+
+    if (!response.ok) {
+      let message = 'Không thể tải tệp đính kèm';
+      try {
+        const errJson = (await response.json()) as ApiErrorResponse;
+        if (errJson?.message) message = errJson.message;
+      } catch {
+        // Bỏ qua nếu không phải JSON
+      }
+      throw new ApiError(response.status, `HTTP_${response.status}`, message);
+    }
+
+    return response.blob();
   },
 };

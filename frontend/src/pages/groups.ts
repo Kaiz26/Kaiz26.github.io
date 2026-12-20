@@ -213,7 +213,9 @@ export async function renderGroupsPage(
           } else if (jr.status === 'APPROVED' && jr.decision_type === 'MANUAL') {
             showToast('Yêu cầu đã được phê duyệt', 'success');
           } else if (jr.status === 'PENDING') {
-            showToast('Đang chờ quản trị viên xét duyệt', 'info');
+            const reasons = result.evaluation?.failed_reasons ?? [];
+            const detail = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
+            showToast(`Đang chờ quản trị viên xét duyệt${detail}`, 'info', 5200);
           }
           if (onGroupsChanged) await onGroupsChanged();
           await loadGroups();

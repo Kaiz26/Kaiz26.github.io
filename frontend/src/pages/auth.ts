@@ -30,9 +30,9 @@ export function renderAuthPage(
   const loginEmailInput = el('input', {
     className: 'form-input',
     attrs: {
-      type: 'email',
-      placeholder: 'owner@demo.local',
-      autocomplete: 'email',
+      type: 'text',
+      placeholder: 'owner@demo.local hoặc owner_minh',
+      autocomplete: 'username',
       required: 'true',
     },
   });
@@ -59,7 +59,7 @@ export function renderAuthPage(
     el(
       'div',
       { className: 'form-group' },
-      el('label', { className: 'form-label', text: 'Email' }),
+      el('label', { className: 'form-label', text: 'Email hoặc Username' }),
       loginEmailInput
     ),
     el(
@@ -75,10 +75,10 @@ export function renderAuthPage(
     e.preventDefault();
     setError(null);
 
-    const email = loginEmailInput.value.trim();
+    const identifier = loginEmailInput.value.trim();
     const password = loginPasswordInput.value;
-    if (!email || !password) {
-      setError('Vui lòng nhập đầy đủ email và mật khẩu');
+    if (!identifier || !password) {
+      setError('Vui lòng nhập đầy đủ email/username và mật khẩu');
       return;
     }
 
@@ -86,7 +86,7 @@ export function renderAuthPage(
     loginSubmitBtn.textContent = 'Đang đăng nhập...';
 
     try {
-      const result = await api.login({ email, password });
+      const result = await api.login({ identifier, password });
       setAuth(result.token, result.user);
       if (onAuthSuccess) {
         await onAuthSuccess();

@@ -2,6 +2,12 @@ import { DbInstance, writeAuditLog } from '../db/database';
 import { GroupRole } from '../middleware/auth.middleware';
 import { getActiveMembership, ROLE_RANK } from '../middleware/group-role.middleware';
 import { AppError, nowIsoUtc, parsePagination } from '../utils/app-error';
+import {
+  AttachmentDto,
+  getAttachmentsMapByPostIds,
+  saveAttachmentsForTarget,
+  validateAttachmentsInput,
+} from './attachment.service';
 
 export interface PostRow {
   id: number;
@@ -28,7 +34,7 @@ interface PostFeedRow extends PostRow {
   my_reaction: string | null;
 }
 
-function formatPost(row: PostFeedRow) {
+function formatPost(row: PostFeedRow, attachments: AttachmentDto[] = []) {
   const totalReactions =
     row.like_count + row.love_count + row.haha_count + row.sad_count + row.angry_count;
 
@@ -48,6 +54,7 @@ function formatPost(row: PostFeedRow) {
       full_name: row.author_full_name,
       avatar_url: row.author_avatar_url,
     },
+    attachments: row.status === 'REMOVED' ? [] : attachments,
     comment_count: row.published_comment_count,
     reactions: {
       LIKE: row.like_count,
@@ -104,7 +111,9 @@ function getPostWithMeta(db: DbInstance, postId: number, viewerUserId?: number) 
     `)
     .get(viewerParam, postId) as PostFeedRow | undefined;
 
-  return row ? formatPost(row) : null;
+  if (!row) return null;
+  const attMap = getAttachmentsMapByPostIds(db, [row.id]);
+  return formatPost(row, attMap.get(row.id) ?? []);
 }
 
 export function listGroupPosts(
@@ -210,8 +219,13 @@ export function listGroupPosts(
     `)
     .all(viewerParam, groupId, requestedStatus, limit, offset) as PostFeedRow[];
 
+  const attMap = getAttachmentsMapByPostIds(
+    db,
+    rows.map((r) => r.id)
+  );
+
   return {
-    items: rows.map(formatPost),
+    items: rows.map((r) => formatPost(r, attMap.get(r.id) ?? [])),
     pagination: {
       page,
       limit,
@@ -226,9 +240,13 @@ export function createPost(
   groupId: number,
   authorId: number,
   authorRole: GroupRole,
-  contentRaw: unknown
+  contentRaw: unknown,
+  attachmentsRaw?: unknown
 ) {
-  const content = typeof contentRaw === 'string' ? contentRaw.trim() : '';
+  const validatedFiles = validateAttachmentsInput(attachmentsRaw);
+  const rawText = typeof contentRaw === 'string' ? contentRaw.trim() : '';
+  const content = rawText.length > 0 ? rawText : validatedFiles.length > 0 ? '(Đính kèm tệp)' : '';
+
   if (content.length === 0) {
     throw new AppError(422, 'UNPROCESSABLE_ENTITY', 'Nội dung bài viết không được để trống');
   }
@@ -255,23 +273,36 @@ export function createPost(
 
   // Trigger trg_posts_after_insert_audit sẽ tự động ghi Audit Log POST_CREATED;
   // tuyệt đối không ghi trùng POST_CREATED trong service.
-  const insert = db
-    .prepare(`
-      INSERT INTO posts (
-        group_id,
-        author_id,
-        content,
-        status,
-        approved_by,
-        approved_at,
-        created_at,
-        updated_at
-      )
-      VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)
-    `)
-    .run(groupId, authorId, content, status, now, now);
+  const createTx = db.transaction(() => {
+    const insert = db
+      .prepare(`
+        INSERT INTO posts (
+          group_id,
+          author_id,
+          content,
+          status,
+          approved_by,
+          approved_at,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)
+      `)
+      .run(groupId, authorId, content, status, now, now);
 
-  const postId = Number(insert.lastInsertRowid);
+    const postId = Number(insert.lastInsertRowid);
+    if (validatedFiles.length > 0) {
+      saveAttachmentsForTarget(db, {
+        postId,
+        uploaderId: authorId,
+        files: validatedFiles,
+        createdAt: now,
+      });
+    }
+    return postId;
+  });
+
+  const postId = createTx();
   return getPostWithMeta(db, postId, authorId);
 }
 

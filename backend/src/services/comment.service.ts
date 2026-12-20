@@ -2,6 +2,12 @@ import { DbInstance, writeAuditLog } from '../db/database';
 import { GroupRole } from '../middleware/auth.middleware';
 import { getActiveMembership, ROLE_RANK } from '../middleware/group-role.middleware';
 import { AppError, nowIsoUtc, parsePositiveInt } from '../utils/app-error';
+import {
+  AttachmentDto,
+  getAttachmentsMapByCommentIds,
+  saveAttachmentsForTarget,
+  validateAttachmentsInput,
+} from './attachment.service';
 
 interface CommentWithAuthorRow {
   id: number;
@@ -32,13 +38,17 @@ export interface FormattedComment {
     full_name: string;
     avatar_url: string | null;
   };
+  attachments: AttachmentDto[];
 }
 
 export interface CommentTreeNode extends FormattedComment {
   replies: CommentTreeNode[];
 }
 
-function formatComment(row: CommentWithAuthorRow): FormattedComment {
+function formatComment(
+  row: CommentWithAuthorRow,
+  attachments: AttachmentDto[] = []
+): FormattedComment {
   return {
     id: row.id,
     post_id: row.post_id,
@@ -54,6 +64,7 @@ function formatComment(row: CommentWithAuthorRow): FormattedComment {
       full_name: row.author_full_name,
       avatar_url: row.author_avatar_url,
     },
+    attachments: row.status === 'REMOVED' ? [] : attachments,
   };
 }
 
@@ -135,7 +146,11 @@ export function listPostComments(db: DbInstance, postId: number, viewerUserId?: 
     `)
     .all(postId) as CommentWithAuthorRow[];
 
-  const items = rows.map(formatComment);
+  const attMap = getAttachmentsMapByCommentIds(
+    db,
+    rows.map((r) => r.id)
+  );
+  const items = rows.map((r) => formatComment(r, attMap.get(r.id) ?? []));
   return {
     items,
     tree: buildCommentTree(items),
@@ -145,6 +160,7 @@ export function listPostComments(db: DbInstance, postId: number, viewerUserId?: 
 export interface CreateCommentInput {
   content?: unknown;
   parent_id?: unknown;
+  attachments?: unknown;
 }
 
 export function createComment(
@@ -153,7 +169,10 @@ export function createComment(
   authorId: number,
   input: CreateCommentInput
 ) {
-  const content = typeof input.content === 'string' ? input.content.trim() : '';
+  const validatedFiles = validateAttachmentsInput(input.attachments);
+  const rawText = typeof input.content === 'string' ? input.content.trim() : '';
+  const content = rawText.length > 0 ? rawText : validatedFiles.length > 0 ? '(Đính kèm tệp)' : '';
+
   if (content.length === 0) {
     throw new AppError(422, 'UNPROCESSABLE_ENTITY', 'Nội dung bình luận không được để trống');
   }
@@ -212,20 +231,37 @@ export function createComment(
 
   const now = nowIsoUtc();
 
-  const insert = db
-    .prepare(`
-      INSERT INTO comments (
-        post_id,
-        author_id,
-        parent_id,
-        content,
-        status,
-        created_at,
-        updated_at
-      )
-      VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?)
-    `)
-    .run(postId, authorId, parentId, content, now, now);
+  const createTx = db.transaction(() => {
+    const insert = db
+      .prepare(`
+        INSERT INTO comments (
+          post_id,
+          author_id,
+          parent_id,
+          content,
+          status,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?)
+      `)
+      .run(postId, authorId, parentId, content, now, now);
+
+    const commentId = Number(insert.lastInsertRowid);
+    const savedAttachments =
+      validatedFiles.length > 0
+        ? saveAttachmentsForTarget(db, {
+            commentId,
+            uploaderId: authorId,
+            files: validatedFiles,
+            createdAt: now,
+          })
+        : [];
+
+    return { commentId, savedAttachments };
+  });
+
+  const { commentId, savedAttachments } = createTx();
 
   const created = db
     .prepare(`
@@ -238,9 +274,64 @@ export function createComment(
       INNER JOIN users u ON u.id = c.author_id
       WHERE c.id = ?
     `)
-    .get(Number(insert.lastInsertRowid)) as CommentWithAuthorRow;
+    .get(commentId) as CommentWithAuthorRow;
 
-  return formatComment(created);
+  return formatComment(created, savedAttachments);
+}
+
+export function updateComment(
+  db: DbInstance,
+  commentId: number,
+  actorId: number,
+  contentRaw: unknown
+) {
+  const content = typeof contentRaw === 'string' ? contentRaw.trim() : '';
+  if (content.length === 0) {
+    throw new AppError(422, 'UNPROCESSABLE_ENTITY', 'Nội dung bình luận không được để trống');
+  }
+
+  const comment = db
+    .prepare('SELECT id, author_id, status FROM comments WHERE id = ?')
+    .get(commentId) as
+    | { id: number; author_id: number; status: 'PUBLISHED' | 'REMOVED' }
+    | undefined;
+
+  if (!comment) {
+    throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy bình luận');
+  }
+
+  if (comment.author_id !== actorId) {
+    throw new AppError(403, 'FORBIDDEN', 'Chỉ tác giả mới có quyền chỉnh sửa bình luận này');
+  }
+
+  if (comment.status === 'REMOVED') {
+    throw new AppError(409, 'CONFLICT', 'Không thể chỉnh sửa bình luận đã bị xóa');
+  }
+
+  const now = nowIsoUtc();
+
+  db.prepare(`
+    UPDATE comments
+    SET content = ?,
+        updated_at = ?
+    WHERE id = ?
+  `).run(content, now, commentId);
+
+  const updated = db
+    .prepare(`
+      SELECT
+        c.*,
+        u.username AS author_username,
+        u.full_name AS author_full_name,
+        u.avatar_url AS author_avatar_url
+      FROM comments c
+      INNER JOIN users u ON u.id = c.author_id
+      WHERE c.id = ?
+    `)
+    .get(commentId) as CommentWithAuthorRow;
+
+  const attMap = getAttachmentsMapByCommentIds(db, [commentId]);
+  return formatComment(updated, attMap.get(commentId) ?? []);
 }
 
 export function deleteComment(

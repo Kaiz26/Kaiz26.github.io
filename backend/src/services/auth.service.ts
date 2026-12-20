@@ -50,6 +50,7 @@ export interface RegisterInput {
 }
 
 export interface LoginInput {
+  identifier?: unknown;
   email?: unknown;
   password?: unknown;
 }
@@ -195,19 +196,24 @@ export function registerUser(db: DbInstance, input: RegisterInput) {
 }
 
 export function loginUser(db: DbInstance, input: LoginInput) {
-  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const rawIdentifier = input.identifier ?? input.email;
+  const identifier = typeof rawIdentifier === 'string' ? rawIdentifier.trim() : '';
   const password = typeof input.password === 'string' ? input.password : '';
 
-  if (!email || !password) {
-    throw new AppError(400, 'BAD_REQUEST', 'Vui lòng nhập đầy đủ email và mật khẩu');
+  if (!identifier || !password) {
+    throw new AppError(400, 'BAD_REQUEST', 'Vui lòng nhập đầy đủ email/username và mật khẩu');
   }
 
-  const user = db
-    .prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
-    .get(email) as UserRow | undefined;
+  const user = identifier.includes('@')
+    ? (db
+        .prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
+        .get(identifier) as UserRow | undefined)
+    : (db
+        .prepare('SELECT * FROM users WHERE lower(username) = lower(?)')
+        .get(identifier) as UserRow | undefined);
 
   if (!user) {
-    throw new AppError(401, 'UNAUTHORIZED', 'Email hoặc mật khẩu không chính xác');
+    throw new AppError(401, 'UNAUTHORIZED', 'Email/username hoặc mật khẩu không chính xác');
   }
 
   if (user.status !== 'ACTIVE') {
@@ -216,7 +222,7 @@ export function loginUser(db: DbInstance, input: LoginInput) {
 
   const isPasswordValid = bcrypt.compareSync(password, user.password_hash);
   if (!isPasswordValid) {
-    throw new AppError(401, 'UNAUTHORIZED', 'Email hoặc mật khẩu không chính xác');
+    throw new AppError(401, 'UNAUTHORIZED', 'Email/username hoặc mật khẩu không chính xác');
   }
 
   const token = signAccessToken(user.id);
